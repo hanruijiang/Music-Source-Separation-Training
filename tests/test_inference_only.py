@@ -52,7 +52,6 @@ def test_only_selected_checkpoint_presets_and_needed_modules():
         "sub_roformer/frontend/subband/dsp/banks.py",
         "sub_roformer/frontend/subband/dsp/convolve.py",
         "sub_roformer/frontend/subband/dsp/inference_optimized.py",
-        "sub_roformer/frontend/subband/dsp/overlap_add.py",
         "sub_roformer/frontend/subband/dsp/subband_fast_triangle.py",
         "sub_roformer/frontend/subband/dsp/upsample.py",
         "sub_roformer/frontend/subband/dsp/utils.py",
@@ -148,7 +147,6 @@ def test_multistem_config(path, model_type):
     assert len(prefer_target_instrument(config)) == (6 if model_type == "bs_roformer" else 4)
     assert config.training.target_instrument is None
     if model_type == "sub_roformer":
-        assert config.model.fusion_type == "silu"
         assert config.model.sample_rate == config.audio.sample_rate == 48000
     config.training.instruments = list(reversed(config.training.instruments))
     with pytest.raises(ValueError, match="ordered stems"):

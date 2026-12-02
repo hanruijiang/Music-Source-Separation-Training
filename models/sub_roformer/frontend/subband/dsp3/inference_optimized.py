@@ -10,7 +10,7 @@ class InferenceSubbandFilter(CachedSubbandFilter, SubbandFilter):
     """Reuse cache invalidation and FFTs; uncached paths resolve to DSP3 via MRO."""
 
     def __init__(self, source: SubbandFilter):
-        super().__init__(source, level=3)
+        super().__init__(source)
 
     def _shift(self, inputs, frequencies, stride, key):
         return subband_fast_triangle.shift_frequency(inputs, frequencies, self.sr, stride)

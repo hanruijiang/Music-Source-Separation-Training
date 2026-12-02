@@ -81,7 +81,7 @@ BF16 的模型级数值兼容性尚未实测。
   BatchNorm2d；其他第三方结构不猜测融合。
 - MDX23C / Segm Models：单设备 STFT window 缓存。
 - 普通 Dropout 替换为 Identity。动态 InstanceNorm、RMSNorm 和非线性残差保留。
-- `advanced` 在上述基础上额外尝试单 CUDA GPU 卷积模型 channels-last 权重布局。
+- `advanced` 在上述基础上额外尝试单 CUDA GPU 的 MDX23C / Segm Models channels-last 权重布局；不对其他架构启用。
 
 `--compile` 仍独立控制。自定义归一化 kernel、PoPE/RoPE 缓存、
 Linear-BN 等未确认安全的转换暂不启用。数学等价不保证浮点逐位一致，
@@ -93,3 +93,5 @@ Linear-BN 等未确认安全的转换暂不启用。数学等价不保证浮点�
 ## 多轨推理
 
 使用对应的 `--model_type`、YAML 和 checkpoint，其他参数与人声模型相同。SW 输出 bass、drums、other、vocals、guitar、piano；SubRoformer Perceptual FT 与 SCNet-Roformer 输出 vocals、bass、drums、other。默认保存全部音轨，不设置 `--extract_instrumental`；如使用该选项，则额外生成混音减人声的伴奏。SubRoformer 使用 48 kHz，其他两个使用 44.1 kHz。保持 `--optimization off` 且不启用 `--compile` 作为新架构的初始验证基线；专用优化和真实 checkpoint 端到端推理仍待验证。
+
+SubRoformer 固定使用 waveform subband、DSP3、PyTorch STFT/SDPA、SiLU fusion 和 SwiGLU/RoPE；不支持其他实验架构或训练配置。DSP3 原生 CPU 加速需要可用的 C++ 编译器和 Ninja，CUDA 加速需要兼容的 Triton，MPS 加速需要支持 `torch.mps.compile_shader` 的运行环境。原生后端不可用时使用 DSP3 的 PyTorch fallback；原生 kernel 执行错误不保证自动回退。MPS 保留 FFT 缓存。

@@ -7,23 +7,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
 from torch.nn import Module, ModuleList
-from torch.utils.checkpoint import checkpoint
 
 
 def exists(val):
     return val is not None
-
-
-def complex_l1_loss(a: torch.Tensor, b: torch.Tensor, eps: float = 1e-20) -> torch.Tensor:
-    """
-    Mean |a - b| of complex tensors, same as F.l1_loss(a, b), but with a finite gradient everywhere.
-    torch.compile (inductor) computes |z| as sqrt(re^2 + im^2): for a denormal difference (~1e-40, e.g.
-    zero reconstruction vs denormal noise of a silent target) the squares underflow to 0 and the gradient
-    z / |z| becomes inf/nan, which spoils the whole training step. eps keeps the root away from 0
-    (adds at most sqrt(eps) = 1e-10 per element).
-    """
-    d = torch.view_as_real(a - b)
-    return torch.sqrt(d.square().sum(-1) + eps).mean()
 
 
 def autocast_disabled(device):
@@ -304,7 +291,6 @@ class SeparationNet(nn.Module):
     - heads (int): Number of attention heads.
     - dim_head (int): Dimension of each attention head.
     - ff_mult (int): Expansion factor of the feed-forward layers.
-    - use_torch_checkpoint (bool): Enable activation checkpointing to save VRAM.
     """
 
     def __init__(
@@ -314,13 +300,11 @@ class SeparationNet(nn.Module):
         heads=8,
         dim_head=64,
         ff_mult=4,
-        use_torch_checkpoint=False,
         preserve_amp_dtype=True,
     ):
         super().__init__()
 
         self.num_layers = num_layers
-        self.use_torch_checkpoint = use_torch_checkpoint
 
         freq_rotary_embed = RotaryEmbedding(dim=dim_head)
         time_rotary_embed = RotaryEmbedding(dim=dim_head)
@@ -348,12 +332,8 @@ class SeparationNet(nn.Module):
 
     def forward(self, x):
         for i in range(self.num_layers):
-            if self.use_torch_checkpoint and self.training:
-                x = checkpoint(self.dp_modules[i], x, use_reentrant=False)
-                x = checkpoint(self.feature_conversion[i], x, use_reentrant=False)
-            else:
-                x = self.dp_modules[i](x)
-                x = self.feature_conversion[i](x)
+            x = self.dp_modules[i](x)
+            x = self.feature_conversion[i](x)
         return x
 
 
@@ -596,7 +576,6 @@ class SCNetRoformer(nn.Module):
     - heads (int): Number of attention heads.
     - dim_head (int): Dimension of each attention head.
     - ff_mult (int): Expansion factor of the feed-forward layers.
-    - use_torch_checkpoint (bool): Enable activation checkpointing in the separation network.
     """
 
     def __init__(self,
@@ -620,14 +599,7 @@ class SCNetRoformer(nn.Module):
                  heads=8,
                  dim_head=64,
                  ff_mult=4,
-                 use_torch_checkpoint=False,
                  preserve_amp_dtype=True,
-                 multi_stft_resolution_loss_weight=1.,
-                 multi_stft_resolutions_window_sizes=(4096, 2048, 1024, 512, 256),
-                 multi_stft_hop_size=147,
-                 multi_stft_normalized=False,
-                 multi_stft_n_fft=2048,
-                 multi_stft_window_fn=torch.hann_window,
                  ):
         super().__init__()
         self.sources = list(sources)
@@ -679,18 +651,7 @@ class SCNetRoformer(nn.Module):
             heads=heads,
             dim_head=dim_head,
             ff_mult=ff_mult,
-            use_torch_checkpoint=use_torch_checkpoint,
             preserve_amp_dtype=preserve_amp_dtype,
-        )
-
-        self.multi_stft_resolution_loss_weight = multi_stft_resolution_loss_weight
-        self.multi_stft_resolutions_window_sizes = multi_stft_resolutions_window_sizes
-        self.multi_stft_n_fft = multi_stft_n_fft
-        self.multi_stft_window_fn = multi_stft_window_fn
-
-        self.multi_stft_kwargs = dict(
-            hop_length=multi_stft_hop_size,
-            normalized=multi_stft_normalized
         )
 
     def stft(self, x, frames):
@@ -713,9 +674,7 @@ class SCNetRoformer(nn.Module):
         pad_left = self.nfft - self.hop_length
         return y[..., pad_left:pad_left + length] / envelope[pad_left:pad_left + length]
 
-    def forward(self, x, target=None, active_stem_ids=None, return_loss_breakdown=False):
-        # B, C, L = x.shape
-        device = x.device
+    def forward(self, x):
         B, _, L = x.shape
         frames = math.ceil(L / self.hop_length) + self.nfft // self.hop_length - 1
         # Keep the number of frames even so that the RFFT operation can be used in the separation network.
@@ -741,14 +700,9 @@ class SCNetRoformer(nn.Module):
         # separation
         x = self.separation_net(x)
 
-        if active_stem_ids is None:
-            stem_ids = list(range(len(self.sources)))
-        else:
-            stem_ids = active_stem_ids
-
         # decoders
         masks = []
-        for source in [self.sources[i] for i in stem_ids]:
+        for source in self.sources:
             y = x
             for level, (fusion_layer, su_layer) in enumerate(self.decoders[source]):
                 depth = len(save_skip) - 1 - level
@@ -759,42 +713,7 @@ class SCNetRoformer(nn.Module):
         # output
         with autocast_disabled(x.device):
             mask = torch.stack(masks, dim=1).to(spec.real.dtype)
-            mask = mask.view(B, len(stem_ids), self.audio_channels, 2, *mask.shape[-2:])
+            mask = mask.view(B, len(self.sources), self.audio_channels, 2, *mask.shape[-2:])
             mask = torch.view_as_complex(mask.permute(0, 1, 2, 4, 5, 3).contiguous())
             recon_audio = self.istft(spec.unsqueeze(1) * mask, L)
-
-        if not exists(target):
-            return recon_audio
-
-        if target.ndim == 2:
-            target = rearrange(target, '... t -> ... 1 t')
-
-        target = target[..., :recon_audio.shape[-1]]
-
-        target_sel = target[:, stem_ids]
-        loss = F.l1_loss(recon_audio, target_sel)
-
-        multi_stft_resolution_loss = 0.
-
-        for window_size in self.multi_stft_resolutions_window_sizes:
-            res_stft_kwargs = dict(
-                n_fft=max(window_size, self.multi_stft_n_fft),
-                win_length=window_size,
-                return_complex=True,
-                window=self.multi_stft_window_fn(window_size, device=device),
-                **self.multi_stft_kwargs,
-            )
-
-            recon_Y = torch.stft(rearrange(recon_audio, 'b n s t -> (b n s) t'),**res_stft_kwargs)
-            target_Y = torch.stft(rearrange(target_sel, 'b n s t -> (b n s) t'),**res_stft_kwargs)
-
-            multi_stft_resolution_loss = multi_stft_resolution_loss + complex_l1_loss(recon_Y, target_Y)
-
-        weighted_multi_resolution_loss = multi_stft_resolution_loss * self.multi_stft_resolution_loss_weight
-
-        total_loss = loss + weighted_multi_resolution_loss
-
-        if not return_loss_breakdown:
-            return total_loss
-
-        return total_loss, (loss, multi_stft_resolution_loss)
+        return recon_audio

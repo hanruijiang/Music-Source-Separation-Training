@@ -38,7 +38,7 @@ python -m pip install -e ".[scnet_roformer]"
 
 ## CLI
 
-多轨模型复用同一 CLI/API，默认输出配置中的全部 4 或 6 轨；SubRoformer 仅保留 Perceptual FT（SiLU）版本。多轨模型初期使用 `--optimization off`，不启用 `--compile`。
+多轨模型复用同一 CLI/API，默认输出配置中的全部 4 或 6 轨；SubRoformer 仅保留 Perceptual FT（SiLU）版本，固定使用 DSP3（含 PyTorch fallback）。多轨模型初期使用 `--optimization off`，不启用 `--compile`。
 
 ```bash
 python inference.py \

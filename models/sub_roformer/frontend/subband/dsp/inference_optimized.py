@@ -1,29 +1,17 @@
 from __future__ import annotations
 
-import math
-
 import torch
 import torch.nn.functional as F
 from einops import rearrange
 
 from .analytic import real_to_analytic
-from .convolve import fftconvolve
 from .subband_fast_triangle import SubbandFilter
-from .utils import shift_frequency
-
-
-OPTIMIZATION_STEPS = {
-    1: "Validate fixed filters once instead of every band group",
-    2: "Reuse the analysis input FFT across band groups",
-    3: "Cache analysis and synthesis filter FFTs",
-    4: "Cache analysis and synthesis modulation tables",
-}
 
 
 class InferenceSubbandFilter(SubbandFilter):
     """Inference-only DSP replacement; parameters and state-dict keys are unchanged."""
 
-    def __init__(self, source: SubbandFilter, level: int):
+    def __init__(self, source: SubbandFilter):
         torch.nn.Module.__init__(self)
         for name in (
             "sr", "banks", "window_type", "factor", "chunk_size",
@@ -32,10 +20,8 @@ class InferenceSubbandFilter(SubbandFilter):
             setattr(self, name, getattr(source, name))
         for name in ("w", "f_center", "up"):
             self.register_buffer(name, getattr(source, name))
-        self.level = level
         self._cache_key = None
         self._filter_spectra = {}
-        self._modulations = {}
         self.register_load_state_dict_post_hook(self._after_load)
 
     def _after_load(self, module, incompatible_keys):
@@ -44,13 +30,11 @@ class InferenceSubbandFilter(SubbandFilter):
     def clear_cache(self):
         self._cache_key = None
         self._filter_spectra.clear()
-        self._modulations.clear()
 
     def cache_bytes(self):
         return sum(
             value.numel() * value.element_size()
-            for cache in (self._filter_spectra, self._modulations)
-            for value in cache.values()
+            for value in self._filter_spectra.values()
         )
 
     def _apply(self, function, recurse=True):
@@ -72,19 +56,6 @@ class InferenceSubbandFilter(SubbandFilter):
             assert torch.all(self.w[:, 0] == 0)
             self._cache_key = key
 
-    def _shift(self, inputs, frequencies, stride, key):
-        if self.level < 4:
-            return shift_frequency(inputs, frequencies, self.sr, stride)
-        modulation = self._modulations.get(key)
-        if modulation is None:
-            if frequencies.dtype in {torch.float16, torch.bfloat16}:
-                frequencies = frequencies.float()
-            omega = frequencies / (self.sr / 2) * math.pi
-            positions = torch.arange(inputs.shape[-1], device=inputs.device) * stride
-            modulation = torch.exp(1.j * omega[:, None] * positions[None, :])
-            self._modulations[key] = modulation
-        return inputs * modulation
-
     def analysis(self, inputs):
         if self.training or torch.is_grad_enabled() or any(
             torch.is_inference(value) for value in (self.w, self.up, self.f_center)
@@ -99,26 +70,20 @@ class InferenceSubbandFilter(SubbandFilter):
         phases = rearrange(inputs, "b (t1 t2) -> b t2 t1", t2=self.factor)
         filter_samples = self.w.shape[-1] // self.factor
         fft_samples = samples + filter_samples - 1
-        input_spectrum = None
-        if self.level >= 2:
-            input_spectrum = torch.fft.fft(F.pad(phases, (0, fft_samples - samples)))
+        input_spectrum = torch.fft.fft(F.pad(phases, (0, fft_samples - samples)))
         for start in range(0, len(self.banks), self.chunk_size):
             weights = self.w[start:start + self.chunk_size]
             weights = rearrange(weights, "k (n1 n2) -> k n2 n1", n2=self.factor)
             assert filter_samples % 2 == 0
             weights = torch.flip(weights, dims=[2])
-            if input_spectrum is None:
-                filtered = fftconvolve(phases, weights, use_complex_fft=True, mode="full")
-            else:
-                filter_spectrum = self._filter_spectra.get(("analysis", start))
-                if filter_spectrum is None:
-                    if weights.dtype in {torch.float16, torch.bfloat16}:
-                        weights = weights.float()
-                    filter_spectrum = torch.fft.fft(F.pad(weights, (0, fft_samples - filter_samples)))
-                    if self.level >= 3:
-                        self._filter_spectra[("analysis", start)] = filter_spectrum
-                product = torch.einsum("bil,oil->bol", input_spectrum, filter_spectrum)
-                filtered = torch.fft.ifft(product, n=fft_samples)
+            filter_spectrum = self._filter_spectra.get(("analysis", start))
+            if filter_spectrum is None:
+                if weights.dtype in {torch.float16, torch.bfloat16}:
+                    weights = weights.float()
+                filter_spectrum = torch.fft.fft(F.pad(weights, (0, fft_samples - filter_samples)))
+                self._filter_spectra[("analysis", start)] = filter_spectrum
+            product = torch.einsum("bil,oil->bol", input_spectrum, filter_spectrum)
+            filtered = torch.fft.ifft(product, n=fft_samples)
             filtered = filtered[..., filter_samples // 2 - 1:filter_samples // 2 - 1 + samples]
             filtered = self._shift(
                 filtered, -self.f_center[start:start + self.chunk_size], self.factor, ("analysis", start),
@@ -128,7 +93,7 @@ class InferenceSubbandFilter(SubbandFilter):
 
 
     def synthesis(self, inputs):
-        if self.training or torch.is_grad_enabled() or self.level < 3 or any(
+        if self.training or torch.is_grad_enabled() or any(
             torch.is_inference(value) for value in (self.w, self.up, self.f_center)
         ):
             return super().synthesis(inputs)

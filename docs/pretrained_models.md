@@ -23,6 +23,6 @@ BS PolarFormer: BS Roformer + PoPE，
 | SCNet-Roformer (MUSDB + MoisesDB) | `scnet_roformer` | 4 轨 | [YAML](../configs/scnet_roformer_moises.yaml) | [Weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.ckpt) |
 
 SW 配置源：[SW Fixed](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/blob/main/BS-Rofo-SW-Fixed.yaml)。
-SubRoformer Perceptual FT 配置源：[作者 SiLU YAML](https://github.com/ArchiMickey/SubRoformer/blob/main/subroformer/configs/sbroformer_base_4stem_silu.yaml)，权重来自 [v1.0.23](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.23)。使用 48 kHz，默认关闭 AMP 以保守处理 DSP。
+SubRoformer Perceptual FT 配置源：[作者 SiLU YAML](https://github.com/ArchiMickey/SubRoformer/blob/main/subroformer/configs/sbroformer_base_4stem_silu.yaml)，权重来自 [v1.0.23](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.23)。固定使用 DSP3、PyTorch STFT/SDPA、SiLU fusion；使用 48 kHz，默认关闭 AMP 以保守处理 DSP。
 SCNet-Roformer 配置源：[上游配置](https://github.com/ZFTurbo/Music-Source-Separation-Training/blob/484b2d432b2eb79c8ab91bcb67805a8e1eb85f36/configs/config_musdb18_scnet_roformer.yaml)，权重来自 [v1.0.24](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.24)。
 网络源码来自上游 commit `484b2d432b2eb79c8ab91bcb67805a8e1eb85f36`；实际 release YAML 附件及严格 checkpoint 加载尚待实测核对。SW 权重许可未明确。

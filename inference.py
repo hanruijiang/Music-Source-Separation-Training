@@ -252,7 +252,7 @@ def proc_folder(dict_args):
     multi_gpu = torch.device(device).type == 'cuda' and len(args.device_ids) > 1
     if args.optimization != 'off':
         from utils.optimization import prepare_device
-        for item in prepare_device(model, device, args.optimization, multi_gpu):
+        for item in prepare_device(model, device, args.optimization, multi_gpu, model_type=args.model_type):
             print('Model optimization: ' + item)
 
     if multi_gpu:

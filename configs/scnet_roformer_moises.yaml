@@ -20,17 +20,6 @@ model:
   heads: 8
   dim_head: 64
   ff_mult: 4
-  use_torch_checkpoint: false
-  multi_stft_resolution_loss_weight: 1.0
-  multi_stft_resolutions_window_sizes: !!python/tuple
-  - 4096
-  - 2048
-  - 1024
-  - 512
-  - 256
-  multi_stft_hop_size: 147
-  multi_stft_normalized: false
-  multi_stft_n_fft: 2048
 
 training:
   instruments: [vocals, bass, drums, other]

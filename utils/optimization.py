@@ -248,7 +248,7 @@ def optimize_model(model, model_type, *, mode='safe'):
 
 
 @torch.no_grad()
-def prepare_device(model, device, mode, multi_gpu=False):
+def prepare_device(model, device, mode, multi_gpu=False, *, model_type):
     """Apply optional layout and non-module STFT cache after model.to(device)."""
     report = []
     if mode == 'off':
@@ -257,7 +257,7 @@ def prepare_device(model, device, mode, multi_gpu=False):
         model.stft.window = model.stft.window.to(device)
         report.append('cached STFT window on device')
     if (mode == 'advanced' and not multi_gpu and torch.device(device).type == 'cuda'
-            and hasattr(model, 'first_conv')):
+            and model_type in ('mdx23c', 'segm_models')):
         model.to(memory_format=torch.channels_last)
         report.append('CUDA channels-last convolution weights')
     return report

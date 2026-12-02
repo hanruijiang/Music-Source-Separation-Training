@@ -1,7 +1,5 @@
 """Fused CUDA implementation of fixed-point frequency modulation."""
 
-import math
-
 import torch
 from torch import Tensor
 
