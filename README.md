@@ -38,7 +38,7 @@ python -m pip install -e ".[scnet_roformer]"
 
 ## CLI
 
-多轨模型复用同一 CLI/API，默认输出配置中的全部 4 或 6 轨；SubRoformer 仅保留 Perceptual FT（SiLU）版本，固定使用 DSP3（含 PyTorch fallback）。多轨模型初期使用 `--optimization off`，不启用 `--compile`。
+多轨模型使用同一 CLI/API，默认输出配置中的全部 4 或 6 轨。SubRoformer Perceptual FT（SiLU）使用 DSP3。
 
 ```bash
 python inference.py \
@@ -87,8 +87,8 @@ scores = score_tracks(
 )
 ```
 
-SDR、SI-SDR 仅依赖 NumPy；Bleedless、Fullness 需要 PyTorch、Librosa
-及与 PyTorch 版本和 CPU/CUDA 构建匹配的 Torchaudio，可安装 `.[metrics]`。
+SDR、SI-SDR 仅依赖 NumPy；Bleedless、Fullness 使用 PyTorch 和 Librosa。
+基础安装即可使用四项指标。
 输入为形状相同的非空 `[channels, samples]` 波形，采样率、幅度尺度一致，
 且所有样本均为有限数值。默认使用 CPU；频谱评分可通过 `device="cuda"` 执行。
 `sample_rate` 为音轨的实际采样率。评分独立于推理计时。

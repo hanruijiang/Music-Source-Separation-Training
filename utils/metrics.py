@@ -95,11 +95,9 @@ def bleed_full(
     """Compute bleedless and fullness from Mel magnitude differences in dB."""
     import librosa
     import torch
-    from torchaudio.transforms import AmplitudeToDB
 
     window = torch.hann_window(n_fft).to(device)
     mel = torch.from_numpy(librosa.filters.mel(sr=sr, n_fft=n_fft, n_mels=n_mels)).to(device)
-    to_db = AmplitudeToDB(stype="magnitude", top_db=80)
 
     def mel_db(track: np.ndarray):
         waveform = torch.from_numpy(track).float().to(device)
@@ -107,7 +105,9 @@ def bleed_full(
             waveform, n_fft=n_fft, hop_length=hop_length, window=window,
             return_complex=True, pad_mode="constant",
         )
-        return to_db(torch.matmul(mel, stft.abs()))
+        magnitude = torch.matmul(mel, stft.abs())
+        db = 20.0 * torch.log10(magnitude.clamp_min(1e-10))
+        return torch.maximum(db, db.amax() - 80.0)
 
     diff = mel_db(estimate) - mel_db(reference)
     if not torch.isfinite(diff).all():

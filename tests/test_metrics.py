@@ -104,7 +104,7 @@ def test_metric_selection():
 
 def test_numpy_metrics_without_spectral_dependencies(monkeypatch):
     import sys
-    for name in ("torch", "librosa", "torchaudio"):
+    for name in ("torch", "librosa"):
         monkeypatch.setitem(sys.modules, name, None)
     ref = np.ones((1, 16))
     assert set(score_tracks(ref, ref, metrics=("sdr", "si_sdr"))) == {"sdr", "si_sdr"}
@@ -133,8 +133,6 @@ def test_spectral_metrics_computed_once(monkeypatch):
 def test_spectral_metrics(channels):
     torch = pytest.importorskip("torch")
     librosa = pytest.importorskip("librosa")
-    pytest.importorskip("torchaudio")
-    from torchaudio.transforms import AmplitudeToDB
 
     sr = 44100
     rng = np.random.default_rng(23)
@@ -146,7 +144,9 @@ def test_spectral_metrics(channels):
     def spectrogram(x):
         stft = torch.stft(torch.from_numpy(x), 4096, 1024, window=window,
                           return_complex=True, pad_mode="constant")
-        return AmplitudeToDB(stype="magnitude", top_db=80)(mel @ stft.abs())
+        magnitude = (mel @ stft.abs()).numpy()
+        db = 20.0 * np.log10(np.maximum(magnitude, 1e-10))
+        return torch.from_numpy(np.maximum(db, db.max() - 80.0))
 
     diff = spectrogram(est) - spectrogram(ref)
     pos, neg = diff[diff > 0], diff[diff < 0]
@@ -164,7 +164,6 @@ def test_spectral_metrics(channels):
 def test_rejects_nonfinite_spectral_difference():
     pytest.importorskip("torch")
     pytest.importorskip("librosa")
-    pytest.importorskip("torchaudio")
     from utils.metrics import bleed_full
 
     ref = np.ones((1, 4096), dtype=np.float32)
