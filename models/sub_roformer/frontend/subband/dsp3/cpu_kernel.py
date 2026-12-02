@@ -48,8 +48,6 @@ def shift_frequency_cpu(
     x: Tensor, phase_steps: Tensor, n: int = 1, conjugate: bool = False
 ) -> Tensor:
     """Modulate contiguous or row-contiguous CPU input from signed phase steps."""
-    import torch
-
     _load_extension()
     return torch.ops.subroformer_dsp3_native.shift_frequency_cpu(
         x, phase_steps, n % (1 << 32), conjugate

@@ -336,7 +336,7 @@ class MelBandRoformer(Module):
             normalized=stft_normalized
         )
 
-        freqs = torch.stft(torch.randn(1, 4096), **self.stft_kwargs, window=torch.ones(stft_n_fft), return_complex=True).shape[1]
+        freqs = torch.stft(torch.randn(1, 4096), **self.stft_kwargs, window=torch.ones(stft_win_length), return_complex=True).shape[1]
         if freqs != dim_freqs_in:
             raise ValueError(f'Expected {dim_freqs_in} STFT frequency bins, got {freqs}')
 

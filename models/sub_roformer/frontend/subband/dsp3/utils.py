@@ -8,11 +8,6 @@ from torch import Tensor
 _PHASE_CHUNK_ELEMENTS = 1 << 20
 
 
-def fix_length(x: Tensor, start: int, length: int) -> Tensor:
-    end = start + length
-    return x[..., start : end]
-
-
 def _phase_steps(x: Tensor, f: Tensor, sr: int) -> Tensor:
     phase_scale = 1 << 32
     phase_half = phase_scale >> 1

@@ -31,12 +31,6 @@ class InferenceSubbandFilter(SubbandFilter):
         self._cache_key = None
         self._filter_spectra.clear()
 
-    def cache_bytes(self):
-        return sum(
-            value.numel() * value.element_size()
-            for value in self._filter_spectra.values()
-        )
-
     def _apply(self, function, recurse=True):
         self.clear_cache()
         return super()._apply(function, recurse=recurse)

@@ -86,6 +86,5 @@ def draw_spectrogram(waveform: np.ndarray, sample_rate: int, length: float, outp
     )
     ax.set(title='File: ' + os.path.basename(output_file))
     fig.colorbar(img, ax=ax, format="%+2.f dB")
-    if output_file is not None:
-        fig.savefig(output_file)
+    fig.savefig(output_file)
     plt.close(fig)

@@ -9,10 +9,6 @@ from einops import rearrange
 from torch.nn import Module, ModuleList
 
 
-def exists(val):
-    return val is not None
-
-
 def autocast_disabled(device):
     if device.type in {"cuda", "cpu", "xpu", "hpu", "mps"}:
         return torch.amp.autocast(device_type=device.type, enabled=False)
