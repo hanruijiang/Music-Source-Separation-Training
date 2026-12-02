@@ -56,6 +56,12 @@ written = separate_folder(
 YAML 配置包含音频、模型、输出音轨、AMP 和推理参数。
 使用与配置匹配的预训练权重，并从可信来源获取 checkpoint。
 
+CUDA 推理支持在 YAML 的 `training` 段（保留的推理元数据）中设置可选的
+`amp_dtype: bfloat16`，同时启用 `use_amp: true`；默认仍为 `float16`。
+`use_amp: false` 关闭混合精度。CPU、MPS 保持原有非 AMP 路径；
+设备不支持 BF16 时请改用 FP16 或关闭 AMP。现有八个 preset 默认精度不变，
+BF16 的模型级数值兼容性尚未实测。
+
 ## 可选推理前模型优化
 
 使用 `--optimization safe`（Python API: `optimization="safe"`）启用实验性

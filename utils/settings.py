@@ -6,6 +6,7 @@ import math
 from typing import Dict, Tuple
 
 import soundfile as sf
+import torch
 import yaml
 from torch import nn
 from ml_collections import ConfigDict
@@ -14,6 +15,16 @@ VOCAL_MODEL_TYPES = frozenset(("mdx23c", "segm_models", "bs_roformer", "mel_band
 SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"sub_roformer", "scnet_roformer"}
 FOUR_STEMS = ("vocals", "bass", "drums", "other")
 SW_STEMS = ("bass", "drums", "other", "vocals", "guitar", "piano")
+
+
+def get_amp_dtype(config) -> torch.dtype:
+    """Resolve the optional inference autocast dtype (FP16 by default)."""
+    name = str(getattr(config.training, 'amp_dtype', 'float16')).lower()
+    dtypes = {'float16': torch.float16, 'fp16': torch.float16, 'half': torch.float16,
+              'bfloat16': torch.bfloat16, 'bf16': torch.bfloat16}
+    if name not in dtypes:
+        raise ValueError(f"training.amp_dtype must be float16 or bfloat16, got '{name}'")
+    return dtypes[name]
 
 
 def validate_vocal_config(config) -> None:
@@ -123,6 +134,7 @@ def load_config(config_path: str) -> ConfigDict:
 
 def validate_inference_config(config) -> None:
     """Reject invalid parameters before constructing a potentially large model."""
+    get_amp_dtype(config)
     chunk_size = config.inference.get('chunk_size', config.audio.get('chunk_size'))
     overlap = config.inference.get('num_overlap')
     batch_size = config.inference.get('batch_size')

@@ -9,6 +9,8 @@ import torch.nn as nn
 from ml_collections import ConfigDict
 from tqdm.auto import tqdm
 
+from utils.settings import get_amp_dtype
+
 
 def compile_model(model: torch.nn.Module) -> torch.nn.Module:
     """
@@ -147,8 +149,14 @@ def demix(
     pad_batch = is_compiled_model(model)
 
     use_amp = getattr(config.training, 'use_amp', True)
+    amp_dtype = get_amp_dtype(config)
+    amp_enabled = use_amp and torch.device(device).type == 'cuda'
+    if amp_enabled and amp_dtype == torch.bfloat16:
+        with torch.cuda.device(device):
+            if not torch.cuda.is_bf16_supported():
+                raise ValueError('CUDA device does not support bfloat16 AMP; use float16 or disable AMP')
 
-    with torch.amp.autocast(device_type='cuda', enabled=(use_amp and torch.device(device).type == 'cuda')):
+    with torch.amp.autocast(device_type='cuda', dtype=amp_dtype, enabled=amp_enabled):
         # Use no_grad because some models populate mutable lazy inference caches.
         with torch.no_grad():
             # Initialize result and counter tensors (counter is the same for all instruments and channels)
