@@ -25,7 +25,7 @@ def polyphase_fftupsample(x: Tensor, w: Tensor, stride: int) -> Tensor:
     x = rearrange(x, 'b l -> b 1 l')
     w = rearrange(w, '(n1 n2) -> n2 1 n1', n2=stride)  # (b, n2, n1)
 
-    x = fftconvolve(x, w, use_complex_fft=True, mode="full")  # (b, k, l_down)
+    x = fftconvolve(x, w)  # (b, k, l_down)
     x = rearrange(x, 'b t2 t1 -> b (t1 t2)')
     out = fix_length(x, N // 2, L)
     

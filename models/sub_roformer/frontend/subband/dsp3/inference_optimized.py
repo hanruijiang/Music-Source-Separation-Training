@@ -1,4 +1,4 @@
-"""Retain the model's FFT cache on MPS without reverting DSP3 modulation."""
+"""MPS FFT caching with DSP3 modulation."""
 
 from ..dsp.inference_optimized import InferenceSubbandFilter as CachedSubbandFilter
 
@@ -7,7 +7,7 @@ from .subband_fast_triangle import SubbandFilter
 
 
 class InferenceSubbandFilter(CachedSubbandFilter, SubbandFilter):
-    """Reuse cache invalidation and FFTs; uncached paths resolve to DSP3 via MRO."""
+    """Cache FFTs on MPS and use direct DSP3 processing on other devices."""
 
     def __init__(self, source: SubbandFilter):
         super().__init__(source)

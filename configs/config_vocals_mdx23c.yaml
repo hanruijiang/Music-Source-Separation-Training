@@ -1,5 +1,3 @@
-# Inference-only checkpoint preset. Model weights and structure are unchanged.
-
 audio:
   chunk_size: 261120
   dim_f: 4096

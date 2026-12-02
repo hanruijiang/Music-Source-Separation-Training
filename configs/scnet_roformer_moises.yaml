@@ -1,4 +1,3 @@
-# SCNet-Roformer Moises; architecture from upstream config_musdb18_scnet_roformer.yaml.
 audio:
   chunk_size: 352800
   num_channels: 2

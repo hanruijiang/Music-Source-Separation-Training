@@ -1,6 +1,3 @@
-# Inference-only projection of official MSST v1.0.20 PolarFormer YAML:
-# https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.20/model_bs_polarformer_float16.yaml
-# The model architecture options below match the pretrained checkpoint.
 audio:
   num_channels: 2
   sample_rate: 44100

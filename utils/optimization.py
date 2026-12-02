@@ -1,8 +1,4 @@
-"""Opt-in, inference-only transforms after strict checkpoint loading.
-
-Packed weights replace (not duplicate) the original modules. Optimized models
-are runtime objects, not interchangeable training checkpoint formats.
-"""
+"""Inference transforms applied after checkpoint loading."""
 from collections import defaultdict
 from functools import partial
 
@@ -12,8 +8,7 @@ from torch.nn import functional as F
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 
-# Bound temporary activations: a full stack of all frequency-band MLPs can
-# consume hundreds of MB more than the original serial implementation.
+# Limit temporary activation memory during grouped frequency-band processing.
 _MAX_BANDS = 4
 
 
@@ -89,8 +84,7 @@ class _MaskGroup(nn.Module):
     def __init__(self, indices, nets):
         super().__init__()
         self.indices = indices
-        # Both retained implementations have Linear/Tanh alternating,
-        # but their MLP depth conventions differ. Read actual layers.
+        # Read the layer sequence to support different MLP depths.
         layers = []
         for position, layer in enumerate(nets[0][0]):
             if type(layer) is nn.Linear:
@@ -143,11 +137,7 @@ def _fuse_qkv_gate(attn):
 
 
 def _fuse_sequential_bn(model):
-    """Only fuse proven adjacent pairs in standard Sequential forward paths.
-
-    In particular, do not infer adjacency from registration order in arbitrary
-    MaxViT blocks, or fold normalization subclasses containing activations.
-    """
+    """Fuse adjacent Conv2d and BatchNorm2d in standard Sequential blocks."""
     counts = defaultdict(int)
     for _, module in model.named_modules(remove_duplicate=False):
         counts[id(module)] += 1

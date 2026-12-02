@@ -1,4 +1,4 @@
-"""Original FIR bank and checkpoint layout with fixed-point modulation."""
+"""FIR subband analysis and synthesis with fixed-point modulation."""
 
 import math
 
@@ -7,14 +7,14 @@ from torch import Tensor
 
 from ..dsp.analytic import analytic_to_real, real_to_analytic
 from ..dsp.convolve import polyphase_fftconvolve
-from ..dsp.subband_fast_triangle import SubbandFilter as OriginalSubbandFilter
+from ..dsp.subband_fast_triangle import SubbandFilter as FIRSubbandFilter
 from ..dsp.upsample import polyphase_fftupsample
 
 from .utils import shift_frequency
 
 
-class SubbandFilter(OriginalSubbandFilter):
-    """Reuse the original filters, replacing only the modulation path."""
+class SubbandFilter(FIRSubbandFilter):
+    """Apply fixed-point modulation to FIR subbands."""
 
     def analysis(self, x: Tensor) -> Tensor:
         """Convert [batch, channels, samples] to decimated complex subbands."""

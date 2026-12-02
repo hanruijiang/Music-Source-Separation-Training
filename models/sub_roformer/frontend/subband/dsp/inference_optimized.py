@@ -9,7 +9,7 @@ from .subband_fast_triangle import SubbandFilter
 
 
 class InferenceSubbandFilter(SubbandFilter):
-    """Inference-only DSP replacement; parameters and state-dict keys are unchanged."""
+    """Subband filtering with cached FFT spectra."""
 
     def __init__(self, source: SubbandFilter):
         torch.nn.Module.__init__(self)

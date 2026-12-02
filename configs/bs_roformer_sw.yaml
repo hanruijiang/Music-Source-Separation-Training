@@ -1,5 +1,3 @@
-# BS-RoFormer SW Fixed; inference fields from enerjazzer/BS-ROFO-SW-Fixed.
-
 audio:
   chunk_size: 588800
   num_channels: 2

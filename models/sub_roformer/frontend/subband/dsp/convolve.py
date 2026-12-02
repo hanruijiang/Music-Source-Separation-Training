@@ -5,50 +5,20 @@ from torch import Tensor
 from .utils import fix_length
 
 
-def fftconvolve(x: Tensor, h: Tensor, use_complex_fft: bool, mode="same") -> Tensor:
-    """Convolution with FFT.
-
-    Args:
-        x: (b, i, l), signal
-        h: (o, i, l), signal
-
-    Returns:
-        out: (b, o, l)
-    """
-
+def fftconvolve(x: Tensor, h: Tensor) -> Tensor:
+    """Full convolution over the final dimension using complex FFTs."""
     if x.dtype in {torch.float16, torch.bfloat16}:
         x = x.float()
     if h.dtype in {torch.float16, torch.bfloat16}:
         h = h.float()
     L1 = x.shape[-1]
     L2 = h.shape[-1]
-    L = L1 + L2 - 1  # full convolution length
+    L = L1 + L2 - 1
 
-    if use_complex_fft:
-        fft = torch.fft.fft
-        ifft = torch.fft.ifft
-    else:
-        fft = torch.fft.rfft
-        ifft = torch.fft.irfft
-
-    # pad both sequences to length L
-    X = fft(torch.nn.functional.pad(x, (0, L - L1)))
-    H = fft(torch.nn.functional.pad(h, (0, L - L2)))
-    
-    # multiply in frequency domain and IFFT
-    Y = torch.einsum('bil,oil->bol', X, H)  # (b, o, l)
-    y = ifft(Y, n=L)
-
-    if mode == "full":
-        return y
-
-    elif mode == "same":
-        start = (L2 - 1) // 2    
-        end = start + L1
-        return y[:, :, start:end]  # (b, o, l)
-
-    else:
-        raise ValueError(mode)
+    X = torch.fft.fft(torch.nn.functional.pad(x, (0, L - L1)))
+    H = torch.fft.fft(torch.nn.functional.pad(h, (0, L - L2)))
+    Y = torch.einsum('bil,oil->bol', X, H)
+    return torch.fft.ifft(Y, n=L)
 
 
 def polyphase_fftconvolve(x: Tensor, w: Tensor, stride: int) -> Tensor:
@@ -76,7 +46,7 @@ def polyphase_fftconvolve(x: Tensor, w: Tensor, stride: int) -> Tensor:
     assert N % 2 == 0
 
     w = torch.flip(w, dims=[2])  # (b, n2, n1)
-    x = fftconvolve(x, w, use_complex_fft=True, mode="full")  # (b, k, l_down)
+    x = fftconvolve(x, w)  # (b, k, l_down)
     out = fix_length(x, N // 2 - 1, L)  # (b, k, l_down)
 
     return out

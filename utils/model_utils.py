@@ -13,15 +13,9 @@ from utils.settings import get_amp_dtype
 
 
 def compile_model(model: torch.nn.Module) -> torch.nn.Module:
-    """
-    Use torch.compile for faster inference (fuses elementwise ops: norms, rotary, gates, casts).
+    """Compile inference for a single device, using fixed-size demix batches.
 
-    For roformer-like models (layers + band_split + mask_estimators) submodules are compiled in place:
-    all transformer blocks share one compiled graph, so compilation takes seconds instead of minutes
-    (whole-model compile is only ~4% faster but needs ~1.5 min of tracing on every run).
-    Shapes are static: demix pads every batch to `inference.batch_size`, so there are no recompilations.
-    Don't use it with DataParallel: replicas share the compiled function bound to the original module,
-    so they would silently run the weights of the GPU 0 copy.
+    Roformer transformer blocks and band modules are compiled in place.
     """
     # triton builds its helper module with the compiler from CC env var; if it points to a missing
     # executable (e.g. "cc -mavx2" on Windows), drop it so triton uses its bundled TinyCC / MSVC
@@ -125,7 +119,6 @@ def demix(
     acc_device = _get_accumulation_device(device, (num_instruments + 1) * mix.numel() * 4 * 1.5)
     mix = mix.to(acc_device)
 
-    # All retained architectures use overlapping chunk-based inference.
     if 'chunk_size' in config.inference:
         chunk_size = config.inference.chunk_size
     else:
