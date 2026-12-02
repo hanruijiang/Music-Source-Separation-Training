@@ -1,4 +1,4 @@
-"""CLI arguments, model construction and vocal-only configuration checks."""
+"""CLI arguments, model construction and selected-model configuration checks."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,9 @@ from torch import nn
 from ml_collections import ConfigDict
 
 VOCAL_MODEL_TYPES = frozenset(("mdx23c", "segm_models", "bs_roformer", "mel_band_roformer", "bs_polarformer"))
+SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"sub_roformer", "scnet_roformer"}
+FOUR_STEMS = ("vocals", "bass", "drums", "other")
+SW_STEMS = ("bass", "drums", "other", "vocals", "guitar", "piano")
 
 
 def validate_vocal_config(config) -> None:
@@ -33,10 +36,33 @@ def validate_vocal_config(config) -> None:
         raise ValueError(f'Non-vocal target instrument: {target}')
 
 
+def validate_model_config(config, model_type: str) -> None:
+    """Preserve vocal presets and allow only the selected multistem layouts."""
+    training = getattr(config, 'training', None)
+    if training is None:
+        raise ValueError('Expected training.instruments in checkpoint config')
+    instruments = tuple(training.get('instruments', []))
+    if model_type in ("sub_roformer", "scnet_roformer"):
+        expected = FOUR_STEMS
+    elif model_type == "bs_roformer" and config.model.get("num_stems", 1) == 6:
+        expected = SW_STEMS
+    else:
+        validate_vocal_config(config)
+        return
+    if instruments != expected:
+        raise ValueError(f'Expected ordered stems {expected}, got {instruments}')
+    if training.get('target_instrument') is not None:
+        raise ValueError('Multistem models require target_instrument: null')
+    if model_type in ("bs_roformer", "sub_roformer") and config.model.get("num_stems") != len(expected):
+        raise ValueError('model.num_stems does not match configured output stems')
+    if model_type == "scnet_roformer" and tuple(config.model.get("sources", ())) != expected:
+        raise ValueError('model.sources does not match configured output stems')
+
+
 def parse_args_inference(dict_args: Dict | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description='Vocal-only inference: CLI or Python API')
-    parser.add_argument('--model_type', type=str, default='mdx23c', choices=sorted(VOCAL_MODEL_TYPES))
-    parser.add_argument('--config_path', type=str, help='Path to a vocal YAML preset')
+    parser = argparse.ArgumentParser(description='Selected-model inference: CLI or Python API')
+    parser.add_argument('--model_type', type=str, default='mdx23c', choices=sorted(SUPPORTED_MODEL_TYPES))
+    parser.add_argument('--config_path', type=str, help='Path to a YAML preset')
     parser.add_argument('--start_check_point', type=str, help='Full model checkpoint')
     parser.add_argument('--input_folder', type=str, help='Input audio folder')
     parser.add_argument('--store_dir', type=str, help='Output audio folder')
@@ -61,8 +87,8 @@ def parse_args_inference(dict_args: Dict | None = None) -> argparse.Namespace:
         vars(args).update(dict_args)
     if args.optimization not in ('off', 'safe', 'advanced'):
         raise ValueError('Unsupported optimization mode')
-    if args.model_type not in VOCAL_MODEL_TYPES:
-        raise ValueError(f'Unsupported vocal model architecture: {args.model_type}')
+    if args.model_type not in SUPPORTED_MODEL_TYPES:
+        raise ValueError(f'Unsupported model architecture: {args.model_type}')
     for field in ('config_path', 'start_check_point', 'input_folder', 'store_dir'):
         if not getattr(args, field):
             if dict_args is None:
@@ -113,6 +139,10 @@ def validate_inference_config(config) -> None:
         raise ValueError('num_channels must be 1 or 2')
     if 'stereo' in config.model and channels != (2 if config.model.stereo else 1):
         raise ValueError('audio.num_channels does not match model.stereo')
+    if 'audio_channels' in config.model and config.model.audio_channels != channels:
+        raise ValueError('audio.num_channels does not match model.audio_channels')
+    if 'sample_rate' in config.model and config.model.sample_rate != config.audio.get('sample_rate', 44100):
+        raise ValueError('audio.sample_rate does not match model.sample_rate')
     target = config.training.get('target_instrument')
     expected_stems = 1 if target else len(config.training.instruments)
     if 'num_stems' in config.model and config.model.num_stems != expected_stems:
@@ -121,10 +151,10 @@ def validate_inference_config(config) -> None:
 
 def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module, ConfigDict]:
     config = load_config(config_path)
-    validate_vocal_config(config)
+    validate_model_config(config, model_type)
     validate_inference_config(config)
-    if model_type not in VOCAL_MODEL_TYPES:
-        raise ValueError(f'Unsupported vocal model architecture: {model_type}')
+    if model_type not in SUPPORTED_MODEL_TYPES:
+        raise ValueError(f'Unsupported model architecture: {model_type}')
     if model_type in ("mdx23c", "segm_models") and config.audio.get("num_channels", 2) != 2:
         raise ValueError("MDX23C and Segm Models require stereo audio")
     if model_type == "mdx23c":
@@ -143,6 +173,12 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
     elif model_type == "mel_band_roformer":
         from models.bs_roformer import MelBandRoformer
         model = MelBandRoformer(**dict(config.model))
+    elif model_type == "sub_roformer":
+        from models.sub_roformer import SBRoformer
+        model = SBRoformer(**dict(config.model))
+    elif model_type == "scnet_roformer":
+        from models.scnet_roformer import SCNetRoformer
+        model = SCNetRoformer(**dict(config.model))
     else:
-        raise ValueError(f"Unsupported vocal model architecture: {model_type}")
+        raise ValueError(f"Unsupported model architecture: {model_type}")
     return model, config

@@ -1,4 +1,4 @@
-# 五个预训练人声模型的推理指南
+# 八个精选预训练模型的推理指南
 
 项目仓库：[hanruijiang/Music-Source-Separation-Training](https://github.com/hanruijiang/Music-Source-Separation-Training)。
 推理接口包括命令行 `python inference.py` / `vocal-separate` 和 Python API `inference.separate_folder`。
@@ -10,6 +10,9 @@
 | BS Roformer (viperx) | `bs_roformer` | `configs/viperx/model_bs_roformer_ep_317_sdr_12.9755.yaml` |
 | MelBand Roformer (KimberleyJensen) | `mel_band_roformer` | `configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml` |
 | BS PolarFormer (PoPE) | `bs_polarformer` | `configs/model_bs_polarformer_float16.yaml` |
+| BS-RoFormer SW Fixed | `bs_roformer` | `configs/bs_roformer_sw.yaml` |
+| SubRoformer Perceptual FT (SiLU) | `sub_roformer` | `configs/sub_roformer_perceptual_ft.yaml` |
+| SCNet-Roformer (MUSDB + MoisesDB) | `scnet_roformer` | `configs/scnet_roformer_moises.yaml` |
 
 安装时选择与预训练权重对应的 extra，如
 `python -m pip install -e ".[bs_polarformer,test]"`。
@@ -80,3 +83,7 @@ Linear-BN 等未确认安全的转换暂不启用。数学等价不保证浮点�
 预训练模型的 GPU 性能及音频质量验证，故优化保持 opt-in。若不兼容或
 速度下降，使用 `--optimization off` 回退。请勿将优化后的 state_dict
 当作原始 checkpoint 加载。
+
+## 多轨推理
+
+使用对应的 `--model_type`、YAML 和 checkpoint，其他参数与人声模型相同。SW 输出 bass、drums、other、vocals、guitar、piano；SubRoformer Perceptual FT 与 SCNet-Roformer 输出 vocals、bass、drums、other。默认保存全部音轨，不设置 `--extract_instrumental`；如使用该选项，则额外生成混音减人声的伴奏。SubRoformer 使用 48 kHz，其他两个使用 44.1 kHz。保持 `--optimization off` 且不启用 `--compile` 作为新架构的初始验证基线；专用优化和真实 checkpoint 端到端推理仍待验证。

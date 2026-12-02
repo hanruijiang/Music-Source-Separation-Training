@@ -1,7 +1,7 @@
-# Vocal separation
+# Selected model inference
 
 这是 [hanruijiang/Music-Source-Separation-Training](https://github.com/hanruijiang/Music-Source-Separation-Training)
-提供以下五个预训练人声分离模型（四种底层架构）的推理接口。
+提供以下八个精选预训练模型（六种底层架构）的推理接口。
 
 | 模型版本 | `--model_type` | 配置 | 权重 |
 |---|---|---|---|
@@ -10,10 +10,13 @@
 | BS Roformer (viperx) | `bs_roformer` | [YAML](configs/viperx/model_bs_roformer_ep_317_sdr_12.9755.yaml) | [Checkpoint](https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt) |
 | MelBand Roformer (KimberleyJensen) | `mel_band_roformer` | [YAML](configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml) | [Checkpoint](https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt) |
 | BS PolarFormer (PoPE) | `bs_polarformer` | [YAML](configs/model_bs_polarformer_float16.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.20/model_bs_polarformer_float16.ckpt) |
+| BS-RoFormer SW Fixed (6 轨) | `bs_roformer` | [YAML](configs/bs_roformer_sw.yaml) | [Checkpoint](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt) |
+| SubRoformer Perceptual FT (SiLU) (4 轨) | `sub_roformer` | [YAML](configs/sub_roformer_perceptual_ft.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem_silu.ckpt) |
+| SCNet-Roformer (MUSDB + MoisesDB) (4 轨) | `scnet_roformer` | [YAML](configs/scnet_roformer_moises.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.ckpt) |
 
 **BS PolarFormer** 通过 `use_pope: true` 复用 `BSRoformer` 架构，并启用
 PoPE（Polar Positional Embeddings）。
-`vocals` 是人声，`other` 是伴奏。部分模型仅直接输出人声，
+人声模型中 `vocals` 是人声，`other` 是伴奏；多轨模型的 `other` 仅指其余乐器。部分模型仅直接输出人声，
 可用 `--extract_instrumental` 从混音中减去人声获得伴奏。
 
 ## 安装
@@ -26,12 +29,16 @@ python -m pip install -e ".[segm_models]"
 python -m pip install -e ".[bs_roformer]"
 python -m pip install -e ".[mel_band_roformer]"
 python -m pip install -e ".[bs_polarformer]"
+python -m pip install -e ".[sub_roformer]"
+python -m pip install -e ".[scnet_roformer]"
 ```
 
 `bs_polarformer` extra 自动包含 `PoPE-pytorch`，其它模型不会安装它。
 使用 `--draw_spectro` 时额外安装 `.[spectrogram]`。
 
 ## CLI
+
+多轨模型复用同一 CLI/API，默认输出配置中的全部 4 或 6 轨；SubRoformer 仅保留 Perceptual FT（SiLU）版本。多轨模型初期使用 `--optimization off`，不启用 `--compile`。
 
 ```bash
 python inference.py \
