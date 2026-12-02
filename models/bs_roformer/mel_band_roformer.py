@@ -110,9 +110,7 @@ class Attention(Module):
         if exists(self.rotary_embed):
             q = self.rotary_embed.rotate_queries_or_keys(q)
             k = self.rotary_embed.rotate_queries_or_keys(k)
-            out = self.attend(q, k, v)
-        else:
-            out = self.attend(q, k, v)
+        out = self.attend(q, k, v)
 
         if gates is None:
             gates = self.to_gates(x)
@@ -434,8 +432,13 @@ class MelBandRoformer(Module):
         raw_audio, batch_audio_channel_packed_shape = pack_one(raw_audio, '* t')
 
         stft_window = getattr(self, '_inference_stft_window', None)
-        if stft_window is None or stft_window.device != device:
+        if stft_window is None:
             stft_window = self.stft_window_fn(device=device)
+        else:
+            # Keep the cached Hann window at least FP32 for the FFT.
+            window_dtype = torch.promote_types(raw_audio.dtype, torch.float32)
+            if stft_window.device != device or stft_window.dtype != window_dtype:
+                stft_window = self.stft_window_fn(device=device, dtype=window_dtype)
 
         stft_repr = torch.stft(raw_audio, **self.stft_kwargs, window=stft_window, return_complex=True)
         stft_repr = torch.view_as_real(stft_repr)

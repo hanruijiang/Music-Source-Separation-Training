@@ -107,7 +107,7 @@ def parse_args_inference(dict_args: Dict | None = None) -> argparse.Namespace:
             raise ValueError(f'Missing inference option: {field}')
     if type(args.bigshifts) is not int or args.bigshifts < 1:
         raise ValueError('--bigshifts must be a positive integer')
-    if not isinstance(args.draw_spectro, (int, float)) or not math.isfinite(args.draw_spectro) or args.draw_spectro < 0:
+    if type(args.draw_spectro) not in (int, float) or not math.isfinite(args.draw_spectro) or args.draw_spectro < 0:
         raise ValueError('--draw_spectro must be finite and nonnegative')
     if type(args.device_ids) is int:
         args.device_ids = [args.device_ids]
@@ -120,6 +120,8 @@ def parse_args_inference(dict_args: Dict | None = None) -> argparse.Namespace:
         raise ValueError('Unsupported PCM type')
     if not isinstance(args.filename_template, str) or not args.filename_template.strip():
         raise ValueError('--filename_template must be a nonempty string')
+    if not args.filename_template.rsplit('/', 1)[-1].strip():
+        raise ValueError('--filename_template must end with a nonempty filename')
     codec = 'flac' if args.flac_file else 'wav'
     if args.pcm_type not in sf.available_subtypes(codec):
         args.pcm_type = sf.default_subtype(codec)

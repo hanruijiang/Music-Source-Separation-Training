@@ -169,11 +169,10 @@ class Attention(Module):
 
         if exists(self.pope_embed):
             out = self._forward_pope(q, k, v, self.pope_embed(q.shape[-2]))
-        elif exists(self.rotary_embed):
-            q = self.rotary_embed.rotate_queries_or_keys(q)
-            k = self.rotary_embed.rotate_queries_or_keys(k)
-            out = self.attend(q, k, v)
         else:
+            if exists(self.rotary_embed):
+                q = self.rotary_embed.rotate_queries_or_keys(q)
+                k = self.rotary_embed.rotate_queries_or_keys(k)
             out = self.attend(q, k, v)
 
         if gates is None:
@@ -493,8 +492,13 @@ class BSRoformer(Module):
         raw_audio, batch_audio_channel_packed_shape = pack_one(raw_audio, '* t')
 
         stft_window = getattr(self, '_inference_stft_window', None)
-        if stft_window is None or stft_window.device != device:
+        if stft_window is None:
             stft_window = self.stft_window_fn(device=device)
+        else:
+            # Keep the cached Hann window at least FP32 for the FFT.
+            window_dtype = torch.promote_types(raw_audio.dtype, torch.float32)
+            if stft_window.device != device or stft_window.dtype != window_dtype:
+                stft_window = self.stft_window_fn(device=device, dtype=window_dtype)
 
         try:
             stft_repr = torch.stft(
@@ -503,11 +507,13 @@ class BSRoformer(Module):
                 window=stft_window,
                 return_complex=True
             )
-        except:
+        except (NotImplementedError, RuntimeError):
+            if not x_is_mps:
+                raise
             stft_repr = torch.stft(
-                raw_audio.cpu() if x_is_mps else raw_audio,
+                raw_audio.cpu(),
                 **self.stft_kwargs,
-                window=stft_window.cpu() if x_is_mps else stft_window,
+                window=stft_window.cpu(),
                 return_complex=True
             ).to(device)
         stft_repr = torch.view_as_real(stft_repr)
@@ -567,11 +573,13 @@ class BSRoformer(Module):
 
         try:
             recon_audio = torch.istft(stft_repr, **self.stft_kwargs, window=stft_window, return_complex=False, length=raw_audio.shape[-1])
-        except:
+        except (NotImplementedError, RuntimeError):
+            if not x_is_mps:
+                raise
             recon_audio = torch.istft(
-                stft_repr.cpu() if x_is_mps else stft_repr,
+                stft_repr.cpu(),
                 **self.stft_kwargs,
-                window=stft_window.cpu() if x_is_mps else stft_window,
+                window=stft_window.cpu(),
                 return_complex=False,
                 length=raw_audio.shape[-1]
             ).to(device)

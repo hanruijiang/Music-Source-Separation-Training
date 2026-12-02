@@ -50,7 +50,7 @@ def is_compiled_model(model: torch.nn.Module) -> bool:
 def bigshifts_wrapper(
     config: ConfigDict,
     model: torch.nn.Module,
-    mix: torch.Tensor,
+    mix: Union[np.ndarray, torch.Tensor],
     device: torch.device,
     pbar: bool = False,
     bigshifts: int = 1
@@ -88,7 +88,7 @@ def bigshifts_wrapper(
 def demix(
     config: ConfigDict,
     model: torch.nn.Module,
-    mix: torch.Tensor,
+    mix: Union[np.ndarray, torch.Tensor],
     device: torch.device,
     pbar: bool = False
 ) -> Dict[str, np.ndarray]:
@@ -102,7 +102,7 @@ def demix(
         config (ConfigDict): Configuration object with audio and inference
             parameters (chunk size, overlap, batch size, etc.).
         model (torch.nn.Module): Source separation model for inference.
-        mix (torch.Tensor): Input audio tensor of shape (channels, time).
+        mix (Union[np.ndarray, torch.Tensor]): Input audio array of shape (channels, time).
         device (torch.device): Device on which to run inference (CPU or CUDA).
         pbar (bool, optional): If True, show a progress bar during chunk
             processing. Defaults to False.
@@ -229,7 +229,7 @@ def demix(
 def apply_tta(
     config,
     model: torch.nn.Module,
-    mix: torch.Tensor,
+    mix: np.ndarray,
     waveforms_orig: dict[str, np.ndarray],
     device: torch.device,
     bigshifts: int = 1,
@@ -245,13 +245,13 @@ def apply_tta(
     Args:
         config: Configuration object with model and inference parameters.
         model (torch.nn.Module): Trained source separation model.
-        mix (torch.Tensor): Input mixture tensor of shape (channels, time).
-        waveforms_orig (Dict[str, torch.Tensor]): Dictionary of separated
+        mix (np.ndarray): Input mixture array of shape (channels, time).
+        waveforms_orig (dict[str, np.ndarray]): Dictionary of separated
             sources before augmentation.
         device (torch.device): Computation device (CPU or CUDA).
 
     Returns:
-        Dict[str, torch.Tensor]: Dictionary of separated sources after applying TTA.
+        dict[str, np.ndarray]: Dictionary of separated sources after applying TTA.
     """
 
     # Create augmentations: channel inversion and polarity inversion
@@ -363,6 +363,48 @@ def strip_compile_prefix(state_dict: dict) -> dict:
         return state_dict
     return {k.replace('_orig_mod.', ''): v for k, v in state_dict.items()}
 
+
+
+class STFT:
+    """Subband-sliced STFT/ISTFT helper shared by convolutional vocal models."""
+
+    def __init__(self, config):
+        self.n_fft = config.n_fft
+        self.hop_length = config.hop_length
+        self.window = torch.hann_window(window_length=self.n_fft, periodic=True)
+        self.dim_f = config.dim_f
+
+    def __call__(self, x):
+        window = self.window.to(x.device)
+        batch_dims = x.shape[:-2]
+        c, t = x.shape[-2:]
+        x = x.reshape([-1, t])
+        x = torch.stft(
+            x,
+            n_fft=self.n_fft,
+            hop_length=self.hop_length,
+            window=window,
+            center=True,
+            return_complex=True
+        )
+        x = torch.view_as_real(x)
+        x = x.permute([0, 3, 1, 2])
+        x = x.reshape([*batch_dims, c, 2, -1, x.shape[-1]]).reshape([*batch_dims, c * 2, -1, x.shape[-1]])
+        return x[..., :self.dim_f, :]
+
+    def inverse(self, x):
+        window = self.window.to(x.device)
+        batch_dims = x.shape[:-3]
+        c, f, t = x.shape[-3:]
+        n = self.n_fft // 2 + 1
+        f_pad = torch.zeros([*batch_dims, c, n - f, t]).to(x.device)
+        x = torch.cat([x, f_pad], -2)
+        x = x.reshape([*batch_dims, c // 2, 2, n, t]).reshape([-1, 2, n, t])
+        x = x.permute([0, 2, 3, 1])
+        x = x[..., 0] + x[..., 1] * 1.j
+        x = torch.istft(x, n_fft=self.n_fft, hop_length=self.hop_length, window=window, center=True)
+        x = x.reshape([*batch_dims, 2, -1])
+        return x
 
 
 def load_start_checkpoint(model: torch.nn.Module, old_model) -> None:

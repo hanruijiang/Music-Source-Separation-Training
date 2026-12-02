@@ -5,6 +5,7 @@ import time
 import librosa
 import os
 import glob
+import re
 from pathlib import Path
 import torch
 import soundfile as sf
@@ -59,7 +60,7 @@ def run_folder(
 
     # Recursively collect files, excluding previous results inside the input tree.
     mixture_paths = sorted(
-        glob.glob(os.path.join(args.input_folder, "**/*.*"), recursive=True)
+        glob.glob(os.path.join(glob.escape(args.input_folder), "**/*.*"), recursive=True)
     )
     mixture_paths = [p for p in mixture_paths if os.path.isfile(p)
                      and not (output_root.is_relative_to(input_root)
@@ -211,9 +212,11 @@ def format_filename(template, **kwargs):
     Using slashes ('/') in template will result in directories being created
     Returns [dirnames, fname], i.e. an array of dir names and a single file name
     '''
-    result = template
-    for k, v in kwargs.items():
-        result = result.replace(f"{{{k}}}", str(v))
+    if kwargs:
+        pattern = re.compile("|".join(re.escape(f"{{{k}}}") for k in kwargs))
+        result = pattern.sub(lambda m: str(kwargs[m.group(0)[1:-1]]), template)
+    else:
+        result = template
     *dirnames, fname = result.split("/")
     return dirnames, fname
 
