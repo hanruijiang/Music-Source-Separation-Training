@@ -1,4 +1,4 @@
-"""Inference architecture for the selected SubRoformer Perceptual FT (SiLU) checkpoint."""
+"""Inference architecture for the selected SubRoformer checkpoints."""
 from __future__ import annotations
 
 import torch
@@ -7,8 +7,10 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from .frontend.subband.dsp3 import SubbandFilter, mel_linear_banks_triangle
-from .frontend.subband.dsp3.inference_optimized import InferenceSubbandFilter
+from .frontend.subband.dsp import SubbandFilter, mel_linear_banks_triangle
+from .frontend.subband.dsp.inference_optimized import InferenceSubbandFilter
+from .frontend.subband.dsp3 import SubbandFilter as DSP3SubbandFilter
+from .frontend.subband.dsp3.inference_optimized import InferenceSubbandFilter as DSP3InferenceSubbandFilter
 
 
 class MPSCompatibleLinear(nn.Linear):
@@ -221,15 +223,17 @@ class RMSNorm2d(nn.Module):
         x = x / (rms + self.eps)
         return x * self.scale
 
-class SiLUFusion(nn.Module):
-    """
-    SiLU gated fusion module.
-    Concatenates features, projects to gate/value, and fuses.
-    """
+class GatedFusion(nn.Module):
+    """Fuse decoder and skip features with a GEGLU or SiLU gate."""
 
-    def __init__(self, dim, dim_mult=2 ):
+    def __init__(self, dim: int, dim_mult: float, fusion_type: str):
         super().__init__()
-        self.act = nn.GELU()
+        if fusion_type == "geglu":
+            self.act = nn.GELU()
+        elif fusion_type == "silu":
+            self.act = nn.SiLU()
+        else:
+            raise ValueError(f"Unsupported fusion_type: {fusion_type}")
 
         # 1. Normalization (Pre-norm) - separate norms for decoder and encoder
         self.norm_dec = RMSNorm2d(dim)
@@ -341,7 +345,7 @@ class BSRoformerBlock(nn.Module):
 
 
 class SBRoformer(nn.Module):
-    """Four-stem waveform-subband separator with DSP3, STFT and SiLU fusion."""
+    """Four-stem waveform-subband separator with STFT analysis."""
 
     def __init__(
         self,
@@ -364,6 +368,8 @@ class SBRoformer(nn.Module):
         bandpass_filter_len: int = 48000,
         upsample_filter_len: int = 12000,
         fusion_dim_mult: float = 2,
+        fusion_type: str = "geglu",
+        dsp_backend: str = "dsp3",
     ) -> None:
         super().__init__()
         self.audio_channels = audio_channels
@@ -377,8 +383,14 @@ class SBRoformer(nn.Module):
         self.stft_hop_length = int(stft_hop_length)
         self.stft_bins = self.n_fft
         self.sb_factor = int(subband_factor or max(sample_rate // 800, 1))
+        if dsp_backend == "dsp":
+            filter_class, inference_filter_class = SubbandFilter, InferenceSubbandFilter
+        elif dsp_backend == "dsp3":
+            filter_class, inference_filter_class = DSP3SubbandFilter, DSP3InferenceSubbandFilter
+        else:
+            raise ValueError(f"Unsupported dsp_backend: {dsp_backend}")
         banks = mel_linear_banks_triangle(sample_rate, int(subband_n_bands), int(max_half_bandwidth))
-        self.sb_filter = InferenceSubbandFilter(SubbandFilter(
+        self.sb_filter = inference_filter_class(filter_class(
             sample_rate, banks, self.sb_factor,
             chunk_size=chunk_size,
             bandpass_filter_len=bandpass_filter_len,
@@ -390,7 +402,7 @@ class SBRoformer(nn.Module):
             raise ValueError(f"feature_dim={self.feature_dim} must be divisible by dim_head={dim_head}")
         self.down = nn.Conv2d(self.feature_dim, dim, kernel_size=self.patch_size, stride=self.patch_size)
         self.up = nn.ConvTranspose2d(dim, self.feature_dim, kernel_size=self.patch_size, stride=self.patch_size)
-        self.fusion = SiLUFusion(self.feature_dim, dim_mult=fusion_dim_mult)
+        self.fusion = GatedFusion(self.feature_dim, dim_mult=fusion_dim_mult, fusion_type=fusion_type)
         self.pre_blocks = nn.ModuleList(
             BSRoformerBlock(self.feature_dim, self.feature_dim // dim_head, use_time_mix=True)
             for _ in range(n_pre_layers)
@@ -431,20 +443,23 @@ class SBRoformer(nn.Module):
 
     def separate(self, audio: Tensor) -> Tensor:
         audio_length = audio.shape[-1]
-        audio = self.pad_audio(audio, self.sb_factor)
-        subbands = self.sb_filter.analysis(audio)
-        subband_length = subbands.shape[-1]
-        features = self.stft_analysis(subbands)
+        # Limit CUDA autocast to the mask network.
+        with torch.amp.autocast("cuda", enabled=False):
+            audio = self.pad_audio(audio, self.sb_factor)
+            subbands = self.sb_filter.analysis(audio)
+            subband_length = subbands.shape[-1]
+            features = self.stft_analysis(subbands)
         mask = self.predict_mask(features)
         batch_size = subbands.shape[0]
-        flat_features = rearrange(
-            features[:, None].expand(-1, self.num_stems, -1, -1, -1),
-            "b n d t k -> (b n) d t k",
-        )
-        flat_mask = rearrange(mask, "b n d t k -> (b n) d t k")
-        estimates = self.apply_mask_and_synthesize(flat_features, flat_mask, subband_length)
-        estimates = self.sb_filter.synthesis(estimates)
-        estimates = self.trim_or_pad_output(estimates, audio_length)
+        with torch.amp.autocast("cuda", enabled=False):
+            flat_features = rearrange(
+                features[:, None].expand(-1, self.num_stems, -1, -1, -1),
+                "b n d t k -> (b n) d t k",
+            )
+            flat_mask = rearrange(mask, "b n d t k -> (b n) d t k")
+            estimates = self.apply_mask_and_synthesize(flat_features, flat_mask, subband_length)
+            estimates = self.sb_filter.synthesis(estimates)
+            estimates = self.trim_or_pad_output(estimates, audio_length)
         return rearrange(estimates, "(b n) c l -> b n c l", b=batch_size, n=self.num_stems)
 
     def apply_mask_and_synthesize(self, features: Tensor, mask: Tensor, length: int) -> Tensor:

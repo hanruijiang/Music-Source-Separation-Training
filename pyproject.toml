@@ -1,6 +1,6 @@
 [project]
 name = "music-source-separation-training"
-description = "Inference with eight selected pretrained vocal and multistem model presets."
+description = "Inference with nine selected pretrained vocal and multistem model presets."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

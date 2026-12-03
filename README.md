@@ -1,7 +1,7 @@
 # Selected model inference
 
 这是 [hanruijiang/Music-Source-Separation-Training](https://github.com/hanruijiang/Music-Source-Separation-Training)
-提供以下八个精选预训练模型（六种底层架构）的推理接口。
+提供以下九个精选预训练模型（六种底层架构）的推理接口。
 
 | 模型版本 | `--model_type` | 配置 | 权重 |
 |---|---|---|---|
@@ -11,6 +11,7 @@
 | MelBand Roformer (KimberleyJensen) | `mel_band_roformer` | [YAML](configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml) | [Checkpoint](https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt) |
 | BS PolarFormer (PoPE) | `bs_polarformer` | [YAML](configs/model_bs_polarformer_float16.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.20/model_bs_polarformer_float16.ckpt) |
 | BS-RoFormer SW Fixed (6 轨) | `bs_roformer` | [YAML](configs/bs_roformer_sw.yaml) | [Checkpoint](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt) |
+| SubRoformer Base (4 轨) | `sub_roformer` | [YAML](configs/sub_roformer_base.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem.ckpt) |
 | SubRoformer Perceptual FT (SiLU) (4 轨) | `sub_roformer` | [YAML](configs/sub_roformer_perceptual_ft.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem_silu.ckpt) |
 | SCNet-Roformer (MUSDB + MoisesDB) (4 轨) | `scnet_roformer` | [YAML](configs/scnet_roformer_moises.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.ckpt) |
 
@@ -38,7 +39,7 @@ python -m pip install -e ".[scnet_roformer]"
 
 ## CLI
 
-多轨模型使用同一 CLI/API，默认输出配置中的全部 4 或 6 轨。SubRoformer Perceptual FT（SiLU）使用 DSP3。
+多轨模型使用同一 CLI/API，默认输出配置中的全部 4 或 6 轨。SubRoformer 的两个预设共用 `sub_roformer` 入口，各自的 YAML 指定 DSP 后端和融合门控。
 
 ```bash
 python inference.py \

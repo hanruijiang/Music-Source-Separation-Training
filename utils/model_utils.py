@@ -129,11 +129,13 @@ def demix(
     if type(num_overlap) is not int or not 1 <= num_overlap <= chunk_size:
         raise ValueError('num_overlap must be an integer between 1 and chunk_size')
     step = chunk_size // num_overlap
+    hamming = config.inference.get('window') == 'hamming'
     border = chunk_size - step
     fade_size = min(chunk_size // 10, border)
     length_init = mix.shape[-1]
-    windowing_array = _getWindowingArray(chunk_size, fade_size).to(acc_device)
-    if length_init > 2 * border and border > 0:
+    windowing_array = (torch.hamming_window(chunk_size, periodic=True, device=acc_device)
+                       if hamming else _getWindowingArray(chunk_size, fade_size).to(acc_device))
+    if not hamming and length_init > 2 * border and border > 0:
         mix = nn.functional.pad(mix, (border, border), mode="reflect")
 
     batch_size = config.inference.batch_size
@@ -167,11 +169,14 @@ def demix(
             else:
                 progress_bar = None
 
-            while i < mix.shape[1]:
+            # The official SubRoformer path stops after the first segment that
+            # covers the end, padding that segment with zeros.
+            segment_end = (1 + max(0, (length_init - chunk_size + step - 1) // step)) * step if hamming else mix.shape[1]
+            while i < segment_end:
                 # Extract chunk and apply padding if necessary
                 part = mix[:, i:i + chunk_size].to(device)
                 chunk_len = part.shape[-1]
-                if chunk_len > chunk_size // 2:
+                if not hamming and chunk_len > chunk_size // 2:
                     pad_mode = "reflect"
                 else:
                     pad_mode = "constant"
@@ -182,7 +187,7 @@ def demix(
                 i += step
 
                 # Process batch if it's full or the end is reached
-                if len(batch_data) >= batch_size or i >= mix.shape[1]:
+                if len(batch_data) >= batch_size or i >= segment_end:
                     arr = torch.stack(batch_data, dim=0)
                     if pad_batch and arr.shape[0] < batch_size:
                         # keep batch shape constant for compiled model (avoid recompilation)
@@ -197,10 +202,10 @@ def demix(
                     for j, (start, seg_len) in enumerate(batch_locations):
                         first = start == 0
                         last = start + step >= mix.shape[1]
-                        window = windowing_array.clone() if fade_size and (first or last) else windowing_array
-                        if fade_size and first:
+                        window = windowing_array.clone() if not hamming and fade_size and (first or last) else windowing_array
+                        if not hamming and fade_size and first:
                             window[:fade_size] = 1
-                        if fade_size and last:
+                        if not hamming and fade_size and last:
                             window[-fade_size:] = 1
                         result[..., start:start + seg_len] += x[j, ..., :seg_len] * window[..., :seg_len]
                         counter[start:start + seg_len] += window[..., :seg_len]
@@ -218,7 +223,7 @@ def demix(
             estimated_sources = result.div_(counter)
 
             # Remove overlap padding.
-            if length_init > 2 * border and border > 0:
+            if not hamming and length_init > 2 * border and border > 0:
                 estimated_sources = estimated_sources[..., border:-border]
 
             estimated_sources = estimated_sources.cpu().numpy()

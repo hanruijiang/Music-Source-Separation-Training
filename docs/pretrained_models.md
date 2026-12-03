@@ -19,10 +19,11 @@ BS PolarFormer: BS Roformer + PoPE，
 | 模型 | model_type | 轨数 | 本地配置 | 权重 |
 |---|---|---:|---|---|
 | BS-RoFormer SW Fixed | `bs_roformer` | 6 轨 | [YAML](../configs/bs_roformer_sw.yaml) | [Weights](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt) |
+| SubRoformer Base | `sub_roformer` | 4 轨 | [YAML](../configs/sub_roformer_base.yaml) | [Weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem.ckpt) |
 | SubRoformer Perceptual FT (SiLU) | `sub_roformer` | 4 轨 | [YAML](../configs/sub_roformer_perceptual_ft.yaml) | [Weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem_silu.ckpt) |
 | SCNet-Roformer (MUSDB + MoisesDB) | `scnet_roformer` | 4 轨 | [YAML](../configs/scnet_roformer_moises.yaml) | [Weights](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.ckpt) |
 
 SW 配置源：[SW Fixed](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/blob/main/BS-Rofo-SW-Fixed.yaml)。
-SubRoformer Perceptual FT 配置源：[作者 SiLU YAML](https://github.com/ArchiMickey/SubRoformer/blob/main/subroformer/configs/sbroformer_base_4stem_silu.yaml)，权重来自 [v1.0.23](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.23)。固定使用 DSP3、PyTorch STFT/SDPA、SiLU fusion；使用 48 kHz，默认关闭 AMP。
-SCNet-Roformer 配置源：[上游配置](https://github.com/ZFTurbo/Music-Source-Separation-Training/blob/484b2d432b2eb79c8ab91bcb67805a8e1eb85f36/configs/config_musdb18_scnet_roformer.yaml)，权重来自 [v1.0.24](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.24)。
+SubRoformer Base 采用标准 DSP 和 GEGLU 融合，Perceptual FT 采用 DSP3 和 SiLU 融合。两个本地预设使用 48 kHz，默认在 CUDA 掩码网络启用 FP16 AMP。参见 [原作者 Base 配置](https://github.com/ArchiMickey/SubRoformer/blob/main/subroformer/configs/sbroformer_base_4stem.yaml)、[原作者 SiLU 配置](https://github.com/ArchiMickey/SubRoformer/blob/main/subroformer/configs/sbroformer_base_4stem_silu.yaml) 和 [v1.0.23 发布文件](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/expanded_assets/v1.0.23)。
+SCNet-Roformer 的配置与权重均来自 [v1.0.24](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.24)。本地预设采用 [MoisesDB 权重配套 YAML](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.yaml) 的五频带结构。
 SW 权重许可未明确。

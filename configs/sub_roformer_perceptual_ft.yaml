@@ -18,12 +18,15 @@ model:
   n_pre_layers: 1
   n_post_layers: 1
   num_stems: 4
+  dsp_backend: dsp3
+  fusion_type: silu
 training:
   instruments: [vocals, bass, drums, other]
   target_instrument: null
-  # Use full precision by default for DSP stability.
-  use_amp: false
+  # CUDA AMP applies to the mask network.
+  use_amp: true
 
 inference:
   batch_size: 1
-  num_overlap: 4
+  num_overlap: 2
+  window: hamming

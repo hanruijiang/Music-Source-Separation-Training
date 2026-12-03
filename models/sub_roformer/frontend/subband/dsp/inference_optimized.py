@@ -22,6 +22,7 @@ class InferenceSubbandFilter(SubbandFilter):
             self.register_buffer(name, getattr(source, name))
         self._cache_key = None
         self._filter_spectra = {}
+        self._synthesis_cache = None
         self.register_load_state_dict_post_hook(self._after_load)
 
     def _after_load(self, module, incompatible_keys):
@@ -30,6 +31,7 @@ class InferenceSubbandFilter(SubbandFilter):
     def clear_cache(self):
         self._cache_key = None
         self._filter_spectra.clear()
+        self._synthesis_cache = None
 
     def _apply(self, function, recurse=True):
         self.clear_cache()
@@ -60,7 +62,7 @@ class InferenceSubbandFilter(SubbandFilter):
         self._prepare_cache(inputs.shape[-1], inputs)
         inputs = rearrange(inputs, "b c l -> (b c) l")
         samples = inputs.shape[-1] // self.factor
-        output = inputs.new_empty(inputs.shape[0], len(self.banks), samples)
+        output = inputs.new_empty((inputs.shape[0], len(self.banks), samples))
         phases = rearrange(inputs, "b (t1 t2) -> b t2 t1", t2=self.factor)
         filter_samples = self.w.shape[-1] // self.factor
         fft_samples = samples + filter_samples - 1
@@ -79,9 +81,7 @@ class InferenceSubbandFilter(SubbandFilter):
             product = torch.einsum("bil,oil->bol", input_spectrum, filter_spectrum)
             filtered = torch.fft.ifft(product, n=fft_samples)
             filtered = filtered[..., filter_samples // 2 - 1:filter_samples // 2 - 1 + samples]
-            filtered = self._shift(
-                filtered, -self.f_center[start:start + self.chunk_size], self.factor, ("analysis", start),
-            )
+            filtered = self._shift(filtered, -self.f_center[start:start + self.chunk_size], self.factor)
             output[:, start:start + self.chunk_size] = filtered
         return rearrange(output, "(b c) k l -> b c k l", b=batch_size)
 
@@ -94,25 +94,24 @@ class InferenceSubbandFilter(SubbandFilter):
         batch_size = inputs.shape[0]
         inputs = rearrange(inputs, "b c k l -> (b c) k l")
         samples = inputs.shape[-1] * self.factor
-        self._prepare_cache(samples, inputs)
-        weights = rearrange(self.up, "(n1 n2) -> n2 1 n1", n2=self.factor)
-        fft_samples = inputs.shape[-1] + weights.shape[-1] - 1
-        filter_spectrum = self._filter_spectra.get(("synthesis", 0))
-        if filter_spectrum is None:
+        fft_samples = inputs.shape[-1] + self.up.shape[-1] // self.factor - 1
+        key = (fft_samples, self.up.device, self.up.dtype, id(self.up), self.up._version)
+        cached = self._synthesis_cache
+        if cached is None or cached[0] != key:
+            weights = rearrange(self.up, "(n1 n2) -> n2 1 n1", n2=self.factor)
             if weights.dtype in {torch.float16, torch.bfloat16}:
                 weights = weights.float()
             filter_spectrum = torch.fft.fft(F.pad(weights, (0, fft_samples - weights.shape[-1])))
-            self._filter_spectra[("synthesis", 0)] = filter_spectrum
-        output = inputs.new_zeros(inputs.shape[0], samples)
+            self._synthesis_cache = (key, filter_spectrum)
+        else:
+            filter_spectrum = cached[1]
+        output = inputs.new_zeros((inputs.shape[0], samples))
         for start in range(0, len(self.banks), self.chunk_size):
-            chunk = rearrange(inputs[:, start:start + self.chunk_size], "b s l -> (b s) l")
-            chunk = rearrange(chunk * self.factor, "b l -> b 1 l")
+            chunk = rearrange(inputs[:, start:start + self.chunk_size] * self.factor, "b s l -> (b s) 1 l")
             spectrum = torch.fft.fft(F.pad(chunk, (0, fft_samples - chunk.shape[-1])))
-            product = torch.einsum("bil,oil->bol", spectrum, filter_spectrum)
-            expanded = torch.fft.ifft(product, n=fft_samples)
+            expanded = torch.fft.ifft(torch.einsum("bil,oil->bol", spectrum, filter_spectrum), n=fft_samples)
             expanded = rearrange(expanded, "b t2 t1 -> b (t1 t2)")
             expanded = expanded[..., self.up.shape[-1] // 2:self.up.shape[-1] // 2 + samples]
             expanded = rearrange(expanded, "(b s) l -> b s l", b=inputs.shape[0])
-            expanded = self._shift(expanded, self.f_center[start:start + self.chunk_size], 1, ("synthesis", start))
-            output.add_(expanded.sum(dim=1))
+            output.add_(self._shift(expanded, self.f_center[start:start + self.chunk_size]).sum(dim=1))
         return rearrange(output, "(b c) l -> b c l", b=batch_size).real
