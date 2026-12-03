@@ -1,5 +1,5 @@
-"""Two retained RoFormer implementations; BS PolarFormer reuses BSRoformer."""
-from .bs_roformer import BSRoformer
-from .mel_band_roformer import MelBandRoformer
+"""BS Roformer inference architecture."""
 
-__all__ = ["BSRoformer", "MelBandRoformer"]
+from .bs_roformer import BSRoformer
+
+__all__ = ["BSRoformer"]

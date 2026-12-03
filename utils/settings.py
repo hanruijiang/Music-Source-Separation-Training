@@ -11,8 +11,8 @@ import yaml
 from torch import nn
 from ml_collections import ConfigDict
 
-VOCAL_MODEL_TYPES = frozenset(("mdx23c", "segm_models", "bs_roformer", "mel_band_roformer", "bs_polarformer"))
-SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"sub_roformer", "scnet_roformer"}
+VOCAL_MODEL_TYPES = frozenset(("mdx23c", "bs_roformer"))
+SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"scnet_roformer"}
 FOUR_STEMS = ("vocals", "bass", "drums", "other")
 SW_STEMS = ("bass", "drums", "other", "vocals", "guitar", "piano")
 
@@ -53,7 +53,7 @@ def validate_model_config(config, model_type: str) -> None:
     if training is None:
         raise ValueError('Expected training.instruments in checkpoint config')
     instruments = tuple(training.get('instruments', []))
-    if model_type in ("sub_roformer", "scnet_roformer"):
+    if model_type == "scnet_roformer":
         expected = FOUR_STEMS
     elif model_type == "bs_roformer" and config.model.get("num_stems", 1) == 6:
         expected = SW_STEMS
@@ -64,7 +64,7 @@ def validate_model_config(config, model_type: str) -> None:
         raise ValueError(f'Expected ordered stems {expected}, got {instruments}')
     if training.get('target_instrument') is not None:
         raise ValueError('Multistem models require target_instrument: null')
-    if model_type in ("bs_roformer", "sub_roformer") and config.model.get("num_stems") != len(expected):
+    if model_type == "bs_roformer" and config.model.get("num_stems") != len(expected):
         raise ValueError('model.num_stems does not match configured output stems')
     if model_type == "scnet_roformer" and tuple(config.model.get("sources", ())) != expected:
         raise ValueError('model.sources does not match configured output stems')
@@ -169,27 +169,14 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
     validate_inference_config(config)
     if model_type not in SUPPORTED_MODEL_TYPES:
         raise ValueError(f'Unsupported model architecture: {model_type}')
-    if model_type in ("mdx23c", "segm_models") and config.audio.get("num_channels", 2) != 2:
-        raise ValueError("MDX23C and Segm Models require stereo audio")
+    if model_type == "mdx23c" and config.audio.get("num_channels", 2) != 2:
+        raise ValueError("MDX23C requires stereo audio")
     if model_type == "mdx23c":
         from models.mdx23c_tfc_tdf_v3 import TFC_TDF_net
         model = TFC_TDF_net(config)
-    elif model_type == "segm_models":
-        from models.segm_models import Segm_Models_Net
-        model = Segm_Models_Net(config)
-    elif model_type in ("bs_roformer", "bs_polarformer"):
+    elif model_type == "bs_roformer":
         from models.bs_roformer import BSRoformer
-        if model_type == "bs_polarformer" and not config.model.get("use_pope", False):
-            raise ValueError("BS PolarFormer requires model.use_pope: true")
-        if model_type == "bs_roformer" and config.model.get("use_pope", False):
-            raise ValueError("Select bs_polarformer for model.use_pope: true")
         model = BSRoformer(**dict(config.model))
-    elif model_type == "mel_band_roformer":
-        from models.bs_roformer import MelBandRoformer
-        model = MelBandRoformer(**dict(config.model))
-    elif model_type == "sub_roformer":
-        from models.sub_roformer import SBRoformer
-        model = SBRoformer(**dict(config.model))
     elif model_type == "scnet_roformer":
         from models.scnet_roformer import SCNetRoformer
         model = SCNetRoformer(**dict(config.model))

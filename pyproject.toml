@@ -1,6 +1,6 @@
 [project]
 name = "music-source-separation-training"
-description = "Inference with nine selected pretrained vocal and multistem model presets."
+description = "Inference with four selected pretrained vocal and multistem model presets."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -29,11 +29,7 @@ test = ["pytest", "tomli; python_version < '3.11'"]
 spectrogram = ["matplotlib"]
 metrics = []
 mdx23c = []
-segm_models = ["segmentation-models-pytorch", "timm"]
 bs_roformer = ["einops", "rotary-embedding-torch"]
-mel_band_roformer = ["einops", "rotary-embedding-torch"]
-bs_polarformer = ["einops", "PoPE-pytorch"]
-sub_roformer = ["einops", "scipy"]
 scnet_roformer = ["einops"]
 
 [build-system]
@@ -51,5 +47,3 @@ namespaces = true
 
 [tool.setuptools.package-data]
 configs = ["**/*.yaml"]
-"models.sub_roformer" = ["LICENSE"]
-"models.sub_roformer.frontend.subband.dsp3" = ["csrc/*.cpp", "csrc/*.metal"]

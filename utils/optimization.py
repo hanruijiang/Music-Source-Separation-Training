@@ -5,7 +5,6 @@ from functools import partial
 import torch
 from torch import nn
 from torch.nn import functional as F
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 
 # Limit temporary activation memory during grouped frequency-band processing.
@@ -136,39 +135,6 @@ def _fuse_qkv_gate(attn):
     del attn.to_gates
 
 
-def _fuse_sequential_bn(model):
-    """Fuse adjacent Conv2d and BatchNorm2d in standard Sequential blocks."""
-    counts = defaultdict(int)
-    for _, module in model.named_modules(remove_duplicate=False):
-        counts[id(module)] += 1
-    total = 0
-    for parent in list(model.modules()):
-        if not isinstance(parent, nn.Sequential) or type(parent).forward is not nn.Sequential.forward:
-            continue
-        keys = list(parent._modules)
-        for a, b in zip(keys, keys[1:]):
-            first, bn = parent._modules[a], parent._modules[b]
-            if counts[id(first)] != 1 or counts[id(bn)] != 1:
-                continue
-            if any(m._forward_hooks or m._forward_pre_hooks for m in (first, bn)):
-                continue
-            if first.training or bn.training or not getattr(bn, 'track_running_stats', False):
-                continue
-            if getattr(bn, 'running_mean', None) is None or getattr(bn, 'running_var', None) is None:
-                continue
-            if type(first) is nn.Conv2d and type(bn) is nn.BatchNorm2d and first.out_channels == bn.num_features:
-                fused = fuse_conv_bn_eval(first, bn)
-            else:
-                # Linear+BN1d needs proof of the normalization axis;
-                # ConvTranspose groups need separate handling. Skip both
-                # rather than guess from matching feature counts.
-                continue
-            parent._modules[a] = fused
-            parent._modules[b] = nn.Identity()
-            total += 1
-    return total
-
-
 @torch.no_grad()
 def optimize_model(model, model_type, *, mode='safe'):
     """Return (model, applied transformations). Call before device/wrapping/compile."""
@@ -180,29 +146,16 @@ def optimize_model(model, model_type, *, mode='safe'):
         raise ValueError('Inference optimization requires model.eval()')
 
     report = []
-    if model_type in ('bs_roformer', 'mel_band_roformer', 'bs_polarformer'):
-        # Import lazily, retaining model-specific optional dependencies.
-        if model_type == 'mel_band_roformer':
-            from models.bs_roformer.mel_band_roformer import Attention, BandSplit, MaskEstimator
-        else:
-            from models.bs_roformer.bs_roformer import Attention, BandSplit, MaskEstimator
+    if model_type == 'bs_roformer':
+        from models.bs_roformer.bs_roformer import Attention, BandSplit, MaskEstimator
 
         count = 0
-        pope_count = 0
         for module in list(model.modules()):
-            if type(module) is not Attention:
-                continue
-            if model_type == 'bs_polarformer':
-                # Preserve separate projections and avoid the fused QKV copy.
-                pope_count += int(module.enable_pope_inference())
-            elif not hasattr(module, 'to_qkv_gate'):
+            if type(module) is Attention and not hasattr(module, 'to_qkv_gate'):
                 _fuse_qkv_gate(module)
                 count += 1
         if count:
             report.append(f'QKV+Gate projections: {count}')
-        if model_type == 'bs_polarformer':
-            report.append(f'PoPE strided forward enabled: {pope_count}' if pope_count
-                          else 'PoPE strided forward unavailable; using public API')
         if type(model.band_split) is BandSplit:
             model.band_split = PackedBandSplit(model.band_split).eval()
             report.append(f'BandSplit packed groups: {len(model.band_split.groups)}')
@@ -221,16 +174,6 @@ def optimize_model(model, model_type, *, mode='safe'):
             model.register_buffer('_inference_stft_window', factory(device=next(model.parameters()).device),
                                   persistent=False)
             report.append('cached Hann window')
-
-    if model_type == 'sub_roformer':
-        from models.sub_roformer.frontend.subband.dsp3.inference_optimized import InferenceSubbandFilter
-
-        if isinstance(model.sb_filter, InferenceSubbandFilter):
-            model.sb_filter.cache_cuda_synthesis = True
-            report.append('DSP3 synthesis FFT cache (CUDA)')
-
-    if model_type == 'segm_models':
-        report.append(f'Conv-BN pairs fused: {_fuse_sequential_bn(model)}')
 
     count = 0
     for parent in list(model.modules()):
@@ -254,7 +197,7 @@ def prepare_device(model, device, mode, multi_gpu=False, *, model_type):
         model.stft.window = model.stft.window.to(device)
         report.append('cached STFT window on device')
     if (mode == 'advanced' and not multi_gpu and torch.device(device).type == 'cuda'
-            and model_type in ('mdx23c', 'segm_models')):
+            and model_type == 'mdx23c'):
         model.to(memory_format=torch.channels_last)
         report.append('CUDA channels-last convolution weights')
     return report
