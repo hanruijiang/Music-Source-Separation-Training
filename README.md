@@ -1,13 +1,15 @@
 # Selected model inference
 
 这是 [hanruijiang/Music-Source-Separation-Training](https://github.com/hanruijiang/Music-Source-Separation-Training)
-提供以下四个精选预训练模型（三种底层架构）的推理接口。
+提供以下六个精选预训练模型（四种底层架构）的推理接口。
 
 | 模型版本 | `--model_type` | 配置 | 权重 |
 |---|---|---|---|
 | MDX23C | `mdx23c` | [YAML](configs/config_vocals_mdx23c.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.0/model_vocals_mdx23c_sdr_10.17.ckpt) |
 | BS Roformer (viperx) | `bs_roformer` | [YAML](configs/viperx/model_bs_roformer_ep_317_sdr_12.9755.yaml) | [Checkpoint](https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt) |
 | BS-RoFormer SW Fixed (6 轨) | `bs_roformer` | [YAML](configs/bs_roformer_sw.yaml) | [Checkpoint](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt) |
+| SubRoformer Base (4 轨) | `sub_roformer` | [YAML](configs/sub_roformer_base.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem.ckpt) |
+| SubRoformer Perceptual FT (SiLU) (4 轨) | `sub_roformer` | [YAML](configs/sub_roformer_perceptual_ft.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.23/sub_roformer_base_4stem_silu.ckpt) |
 | SCNet-Roformer (MUSDB + MoisesDB) (4 轨) | `scnet_roformer` | [YAML](configs/scnet_roformer_moises.yaml) | [Checkpoint](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/download/v1.0.24/scnet_roformer_fp16_musdb_moises_sdr_9.3759.ckpt) |
 
 人声模型中 `vocals` 是人声，`other` 是伴奏；多轨模型的 `other` 仅指其余乐器。部分模型仅直接输出人声，
@@ -21,13 +23,14 @@
 python -m pip install -e ".[mdx23c]"
 python -m pip install -e ".[bs_roformer]"
 python -m pip install -e ".[scnet_roformer]"
+python -m pip install -e ".[sub_roformer]"
 ```
 
 使用 `--draw_spectro` 时额外安装 `.[spectrogram]`。
 
 ## CLI
 
-多轨模型使用同一 CLI/API，默认输出配置中的全部 4 或 6 轨。
+多轨模型使用同一 CLI/API，默认输出配置中的全部 4 或 6 轨。两个 SubRoformer 预设共用 `sub_roformer` 入口，使用各自对应的 YAML 和权重。
 
 ```bash
 python inference.py \

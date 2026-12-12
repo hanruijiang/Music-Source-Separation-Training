@@ -12,7 +12,7 @@ from torch import nn
 from ml_collections import ConfigDict
 
 VOCAL_MODEL_TYPES = frozenset(("mdx23c", "bs_roformer"))
-SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"scnet_roformer"}
+SUPPORTED_MODEL_TYPES = VOCAL_MODEL_TYPES | {"scnet_roformer", "sub_roformer"}
 FOUR_STEMS = ("vocals", "bass", "drums", "other")
 SW_STEMS = ("bass", "drums", "other", "vocals", "guitar", "piano")
 
@@ -53,7 +53,7 @@ def validate_model_config(config, model_type: str) -> None:
     if training is None:
         raise ValueError('Expected training.instruments in checkpoint config')
     instruments = tuple(training.get('instruments', []))
-    if model_type == "scnet_roformer":
+    if model_type in ("scnet_roformer", "sub_roformer"):
         expected = FOUR_STEMS
     elif model_type == "bs_roformer" and config.model.get("num_stems", 1) == 6:
         expected = SW_STEMS
@@ -64,7 +64,7 @@ def validate_model_config(config, model_type: str) -> None:
         raise ValueError(f'Expected ordered stems {expected}, got {instruments}')
     if training.get('target_instrument') is not None:
         raise ValueError('Multistem models require target_instrument: null')
-    if model_type == "bs_roformer" and config.model.get("num_stems") != len(expected):
+    if model_type in ("bs_roformer", "sub_roformer") and config.model.get("num_stems") != len(expected):
         raise ValueError('model.num_stems does not match configured output stems')
     if model_type == "scnet_roformer" and tuple(config.model.get("sources", ())) != expected:
         raise ValueError('model.sources does not match configured output stems')
@@ -180,6 +180,9 @@ def get_model_from_config(model_type: str, config_path: str) -> Tuple[nn.Module,
     elif model_type == "scnet_roformer":
         from models.scnet_roformer import SCNetRoformer
         model = SCNetRoformer(**dict(config.model))
+    elif model_type == "sub_roformer":
+        from models.sub_roformer import SBRoformer
+        model = SBRoformer(**dict(config.model))
     else:
         raise ValueError(f"Unsupported model architecture: {model_type}")
     return model, config

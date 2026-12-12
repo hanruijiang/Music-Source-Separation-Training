@@ -17,6 +17,8 @@ MODEL_CONFIGS = {
 }
 MULTISTEM_CONFIGS = {
     "configs/bs_roformer_sw.yaml": "bs_roformer",
+    "configs/sub_roformer_base.yaml": "sub_roformer",
+    "configs/sub_roformer_perceptual_ft.yaml": "sub_roformer",
     "configs/scnet_roformer_moises.yaml": "scnet_roformer",
 }
 def test_selected_model_types():

@@ -175,6 +175,13 @@ def optimize_model(model, model_type, *, mode='safe'):
                                   persistent=False)
             report.append('cached Hann window')
 
+    if model_type == 'sub_roformer':
+        from models.sub_roformer.frontend.subband.dsp3.inference_optimized import InferenceSubbandFilter
+
+        if isinstance(model.sb_filter, InferenceSubbandFilter):
+            model.sb_filter.cache_cuda_synthesis = True
+            report.append('DSP3 synthesis FFT cache (CUDA)')
+
     count = 0
     for parent in list(model.modules()):
         for name, child in list(parent.named_children()):
